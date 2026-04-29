@@ -1,0 +1,48 @@
+{
+  "name": "snowflake_sales_aggregation",
+  "type": "Mapping",
+  "sourceType": "Snowflake",
+  "description": "Snowflake Sales Data aggregation pipeline to Microsoft Fabric",
+  "version": "2",
+  "transformations": [
+    {
+      "name": "src_snowflake_sales",
+      "type": "Source",
+      "connectorType": "Snowflake",
+      "fields": ["order_id", "region", "product_id", "quantity", "unit_price", "order_date", "customer_id"]
+    },
+    {
+      "name": "sq_sales_query",
+      "type": "Source Qualifier",
+      "expressions": ["SELECT order_id, region, product_id, quantity, unit_price, order_date FROM SALES WHERE order_date >= :last_run_date"]
+    },
+    {
+      "name": "exp_calc_totals",
+      "type": "Expression",
+      "expressions": ["quantity * unit_price AS line_total", "IIF(quantity > 100, 'HIGH_VOL', 'STANDARD') AS vol_category"]
+    },
+    {
+      "name": "flt_active_orders",
+      "type": "Filter",
+      "expressions": ["order_status = 'ACTIVE'"]
+    },
+    {
+      "name": "agg_by_region",
+      "type": "Aggregator",
+      "expressions": ["SUM(line_total)", "COUNT(order_id)", "GROUP BY region, product_id"]
+    },
+    {
+      "name": "tgt_fabric_sales_summary",
+      "type": "Target",
+      "connectorType": "MicrosoftFabricWarehouse",
+      "fields": ["region", "product_id", "total_revenue", "order_count", "aggregation_date"]
+    }
+  ],
+  "connectors": [
+    {"from": "src_snowflake_sales", "to": "sq_sales_query"},
+    {"from": "sq_sales_query", "to": "exp_calc_totals"},
+    {"from": "exp_calc_totals", "to": "flt_active_orders"},
+    {"from": "flt_active_orders", "to": "agg_by_region"},
+    {"from": "agg_by_region", "to": "tgt_fabric_sales_summary"}
+  ]
+}

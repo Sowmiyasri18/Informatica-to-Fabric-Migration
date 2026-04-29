@@ -1,0 +1,87 @@
+{
+  "name": "financial_pii_compliance_pipeline",
+  "type": "Mapping",
+  "sourceType": "Oracle",
+  "description": "Financial PII data compliance pipeline — Oracle to Microsoft Fabric with masking and audit",
+  "version": "3",
+  "transformations": [
+    {
+      "name": "src_oracle_transactions",
+      "type": "Source",
+      "connectorType": "Oracle",
+      "fields": ["txn_id", "account_num", "ssn", "full_name", "amount", "txn_date", "branch_code", "risk_score"]
+    },
+    {
+      "name": "src_oracle_customers",
+      "type": "Source",
+      "connectorType": "Oracle",
+      "fields": ["cust_id", "ssn", "dob", "credit_score", "kyc_status"]
+    },
+    {
+      "name": "sq_txn_query",
+      "type": "Source Qualifier",
+      "expressions": ["SELECT txn_id, account_num, ssn, amount, txn_date FROM TRANSACTIONS WHERE amount > 10000"]
+    },
+    {
+      "name": "jnr_customer_enrich",
+      "type": "Joiner",
+      "expressions": ["DETAIL.ssn = MASTER.ssn"]
+    },
+    {
+      "name": "exp_risk_calc",
+      "type": "Expression",
+      "expressions": [
+        "IIF(amount > 50000 AND risk_score > 7, 'HIGH_RISK', IIF(amount > 10000, 'MEDIUM_RISK', 'LOW_RISK'))",
+        "TO_DATE(txn_date, 'YYYY-MM-DD')"
+      ]
+    },
+    {
+      "name": "dm_pii_masking",
+      "type": "Data Masking",
+      "expressions": ["MASK(ssn, 'XXX-XX-NNNN')", "MASK(account_num, 'XXXXXXXXNNNN')"]
+    },
+    {
+      "name": "flt_high_risk",
+      "type": "Filter",
+      "expressions": ["risk_category IN ('HIGH_RISK', 'MEDIUM_RISK')"]
+    },
+    {
+      "name": "rtr_by_risk",
+      "type": "Router",
+      "expressions": [
+        "GROUP High: risk_category = 'HIGH_RISK'",
+        "GROUP Medium: risk_category = 'MEDIUM_RISK'",
+        "GROUP Default: TRUE"
+      ]
+    },
+    {
+      "name": "sp_audit_log",
+      "type": "Stored Procedure",
+      "expressions": ["CALL audit_schema.log_transaction(:txn_id, :risk_category, SYSDATE)"]
+    },
+    {
+      "name": "tgt_fabric_high_risk",
+      "type": "Target",
+      "connectorType": "MicrosoftFabricLakehouse",
+      "fields": ["txn_id", "masked_account", "masked_ssn", "amount", "risk_category", "processed_date"]
+    },
+    {
+      "name": "tgt_fabric_audit",
+      "type": "Target",
+      "connectorType": "MicrosoftFabricWarehouse",
+      "fields": ["txn_id", "audit_action", "audit_timestamp", "branch_code"]
+    }
+  ],
+  "connectors": [
+    {"from": "src_oracle_transactions", "to": "sq_txn_query"},
+    {"from": "src_oracle_customers", "to": "jnr_customer_enrich"},
+    {"from": "sq_txn_query", "to": "jnr_customer_enrich"},
+    {"from": "jnr_customer_enrich", "to": "exp_risk_calc"},
+    {"from": "exp_risk_calc", "to": "dm_pii_masking"},
+    {"from": "dm_pii_masking", "to": "flt_high_risk"},
+    {"from": "flt_high_risk", "to": "rtr_by_risk"},
+    {"from": "rtr_by_risk", "to": "sp_audit_log"},
+    {"from": "rtr_by_risk", "to": "tgt_fabric_high_risk"},
+    {"from": "sp_audit_log", "to": "tgt_fabric_audit"}
+  ]
+}

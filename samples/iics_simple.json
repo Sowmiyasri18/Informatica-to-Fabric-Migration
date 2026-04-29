@@ -1,0 +1,30 @@
+{
+  "name": "sf_contacts_to_lakehouse",
+  "type": "Mapping",
+  "sourceType": "Salesforce",
+  "description": "Salesforce Contacts synchronisation to Microsoft Fabric Lakehouse",
+  "version": "1",
+  "transformations": [
+    {
+      "name": "src_sf_contacts",
+      "type": "Source",
+      "connectorType": "Salesforce",
+      "fields": ["Id", "FirstName", "LastName", "Email", "Phone", "AccountId", "CreatedDate"]
+    },
+    {
+      "name": "exp_name_format",
+      "type": "Expression",
+      "expressions": ["CONCAT(FirstName, ' ', LastName)", "UPPER(Email)"]
+    },
+    {
+      "name": "tgt_lakehouse_contacts",
+      "type": "Target",
+      "connectorType": "MicrosoftFabricLakehouse",
+      "fields": ["contact_id", "full_name", "email_upper", "phone", "account_id", "created_date"]
+    }
+  ],
+  "connectors": [
+    {"from": "src_sf_contacts", "to": "exp_name_format"},
+    {"from": "exp_name_format", "to": "tgt_lakehouse_contacts"}
+  ]
+}
